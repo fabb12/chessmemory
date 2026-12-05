@@ -359,6 +359,14 @@ export const it = {
           source === 'local' ? 'YOLO, senza Claude' : source === 'hybrid' ? 'YOLO + Claude' : 'Claude'
         }`,
     },
+    screenshot: {
+      upload: 'Carica screenshot',
+      help: 'Screenshot di un sito, di un’app o di un diagramma: lo legge Claude e i pezzi vanno già al loro posto. Puoi anche incollarlo con Ctrl+V.',
+    },
+    playFromHere: {
+      button: 'Prosegui da qui con il tutor',
+      help: (side: string) => `Giochi tu col ${side} contro Benbot, partendo da questa posizione: il tutor ti spiega le mosse.`,
+    },
     camera: {
       denied: 'Non è stato possibile usare la fotocamera. Controlla i permessi del browser oppure carica le foto.',
     },
@@ -942,6 +950,13 @@ export const it = {
     tutorOn: 'Tutor attivo',
     tutorOff: 'Tutor spento',
     start: 'Inizia la partita',
+    fromPosition: {
+      title: 'Partita da una posizione analizzata',
+      text: (side: string) => `Si parte dalla posizione che hai analizzato; tocca al ${side}.`,
+      start: 'Gioca da questa posizione',
+      clear: 'Parti invece dall’inizio',
+    },
+    restartPosition: 'Ricomincia dalla posizione',
     newGame: 'Nuova partita',
     undo: 'Annulla mossa',
     hint: 'Suggerimento',
@@ -982,6 +997,8 @@ export const it = {
       askName: 'Ciao! Io sono Benbot. E tu come ti chiami?',
       greetName: (name: string, white: boolean, met: boolean) =>
         `${met ? `Piacere, ${name}!` : `Ciao ${name}, che bello rivederti!`} ${white ? 'Tu hai il Bianco: muovi tu per primo.' : 'Tu hai il Nero, quindi comincio io.'} Buona partita!`,
+      fromPosition: (name: string | null, white: boolean, userMoves: boolean) =>
+        `${name ? `Ciao ${name}!` : 'Ciao!'} Ripartiamo dalla posizione che hai analizzato. Tu hai il ${white ? 'Bianco' : 'Nero'}${userMoves ? ' e tocca a te.' : ': tocca a me.'} Vediamo come va a finire!`,
       nameRetry: 'Scusa, non ho capito. Mi ripeti il tuo nome? Oppure scrivilo qui sotto.',
       listening: 'Ti ascolto…',
       nameLabel: 'Il tuo nome',
