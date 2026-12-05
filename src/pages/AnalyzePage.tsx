@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { CANDIDATE_TONES, CandidateMoves, type Candidate } from '../components/analyze/CandidateMoves';
 import { MoveFeedbackCard } from '../components/analyze/MoveFeedbackCard';
 import { WinningLineCard } from '../components/analyze/WinningLineCard';
@@ -68,6 +69,8 @@ export function AnalyzePage({ profile }: { profile: Profile }) {
   const apiKey = useApiKey();
   const videoRef = useRef<HTMLVideoElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
+  const screenshotRef = useRef<HTMLInputElement>(null);
+  const navigate = useNavigate();
   const [stream, setStream] = useState<MediaStream | null>(null);
   const [cameraError, setCameraError] = useState(false);
   /** Foto guidate: indice della prossima foto da scattare, null = nessuna cattura in corso. */
@@ -328,6 +331,62 @@ export function AnalyzePage({ profile }: { profile: Profile }) {
     }
   };
 
+  /**
+   * Screenshot di una scacchiera digitale (sito, app, diagramma): niente YOLO né
+   * seconda foto, lo legge Claude con le istruzioni per le scacchiere viste dall'alto.
+   * La posizione precedente non serve: uno screenshot di solito è un'altra partita.
+   */
+  const readScreenshot = useCallback(
+    async (file: File) => {
+      if (!getApiKey()) {
+        setReading({ status: 'error', error: t.analyze.errors['no-key']! });
+        return;
+      }
+      session.current = null;
+      setStep(null);
+      stopCamera();
+      sessionStarted.current = performance.now();
+      setReadInfo(null);
+      setReading({ status: 'busy' });
+      try {
+        const image = (await prepareImage(file, READING_PHOTO_SIDE)).dataUrl.split(',')[1] ?? '';
+        setThumbs([image]);
+        const result = await readBoardFromImage(image, { kind: 'screenshot', view: viewPref === 'auto' ? null : viewPref });
+        // Come sui siti e nelle app: il colore in basso nello screenshot è il tuo.
+        applyReading(result, 1);
+      } catch (error) {
+        setReading({ status: 'error', error: error instanceof AssistantError ? errorText(error) : t.analyze.errors.unreadable! });
+      }
+    },
+    [applyReading, stopCamera, viewPref],
+  );
+
+  const onScreenshot = (files: FileList | null) => {
+    const file = files?.[0];
+    if (screenshotRef.current) screenshotRef.current.value = '';
+    if (file) void readScreenshot(file);
+  };
+
+  // Incolla (Ctrl+V / Cmd+V) uno screenshot copiato negli appunti.
+  useEffect(() => {
+    const onPaste = (event: ClipboardEvent) => {
+      const target = event.target as HTMLElement | null;
+      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)) return;
+      const file = [...(event.clipboardData?.files ?? [])].find((f) => f.type.startsWith('image/'));
+      if (!file || reading.status === 'busy' || step !== null) return;
+      event.preventDefault();
+      void readScreenshot(file);
+    };
+    window.addEventListener('paste', onPaste);
+    return () => window.removeEventListener('paste', onPaste);
+  }, [readScreenshot, reading.status, step]);
+
+  /** Prosegue la partita da questa posizione contro Benbot, con il tutor. */
+  const playFromHere = () => {
+    if (!fen) return;
+    navigate('/gioca', { state: { fen, color: myColor } });
+  };
+
   /** Cambia l'orientamento della foto e rilegge la stessa griglia (senza chiamare Claude). */
   const changeView = (choice: BoardView | 'auto') => {
     setViewPref(choice);
@@ -492,6 +551,15 @@ export function AnalyzePage({ profile }: { profile: Profile }) {
                 <Button variant="secondary" icon={<Icon name="upload" size={18} />} onClick={() => fileRef.current?.click()} disabled={reading.status === 'busy'}>
                   {t.analyze.shots.upload}
                 </Button>
+                <Button
+                  variant="secondary"
+                  icon={<Icon name="upload" size={18} />}
+                  onClick={() => screenshotRef.current?.click()}
+                  disabled={reading.status === 'busy'}
+                  data-testid="screenshot-upload"
+                >
+                  {t.analyze.screenshot.upload}
+                </Button>
                 {!position && (
                   <Button variant="ghost" onClick={() => setPosition(startPosition())} data-testid="manual-position">
                     {t.analyze.manual}
@@ -500,7 +568,17 @@ export function AnalyzePage({ profile }: { profile: Profile }) {
               </div>
             </div>
           )}
-          <input ref={fileRef} type="file" accept="image/*" multiple className="sr-only" tabIndex={-1} onChange={(e) => void onFiles(e.target.files)} />
+          <p className="text-xs text-muted">{t.analyze.screenshot.help}</p>
+          <input ref={fileRef} type="file" accept="image/*" multiple className="sr-only" tabIndex={-1} onChange={(e) => void onFiles(e.target.files)} data-testid="photo-input" />
+          <input
+            ref={screenshotRef}
+            type="file"
+            accept="image/*"
+            className="sr-only"
+            tabIndex={-1}
+            onChange={(e) => onScreenshot(e.target.files)}
+            data-testid="screenshot-input"
+          />
           {cameraError && (
             <p role="alert" className="text-sm font-semibold text-bad">
               {t.analyze.camera.denied}
@@ -666,6 +744,14 @@ export function AnalyzePage({ profile }: { profile: Profile }) {
                       </Button>
                       {analysis.status === 'busy' && <p className="text-sm font-semibold">{t.analyze.evaluating}</p>}
                     </div>
+                    {done && done.lines.length > 0 && (
+                      <div className="space-y-1 rounded-xl border border-accent/40 bg-accent-soft p-3">
+                        <Button block icon={<Icon name="play" size={18} />} onClick={playFromHere} data-testid="play-from-here">
+                          {t.analyze.playFromHere.button}
+                        </Button>
+                        <p className="text-xs text-muted">{t.analyze.playFromHere.help(t.sides[myColor])}</p>
+                      </div>
+                    )}
                   </>
                 )}
               </>

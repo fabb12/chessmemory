@@ -49,7 +49,7 @@ test('analizza: foto → lettura con Claude (simulato) → Stockfish → spiegaz
   await page.getByRole('button', { name: 'Salva la chiave' }).click();
   await expect(page.getByTestId('api-key-input')).toHaveCount(0);
 
-  await page.locator('input[type=file]').setInputFiles({ name: 'board.png', mimeType: 'image/png', buffer: PNG });
+  await page.getByTestId('photo-input').setInputFiles({ name: 'board.png', mimeType: 'image/png', buffer: PNG });
   await expect(page.getByTestId('read-info')).toContainText('1 foto');
   // Foto dal lato del Bianco → sei il Bianco; muove il Nero → tocca all'avversario: si vede la sua minaccia, niente consigli.
   await expect(page.getByTestId('analyze-turn')).toContainText('Tocca all’avversario (Nero)');
@@ -103,7 +103,7 @@ test('analizza: una lettura impossibile viene ripetuta con più attenzione', asy
   await page.getByTestId('home-analyze').click();
   await page.getByTestId('api-key-input').fill(`sk-ant-api03-${'x'.repeat(40)}`);
   await page.getByRole('button', { name: 'Salva la chiave' }).click();
-  await page.locator('input[type=file]').setInputFiles({ name: 'board.png', mimeType: 'image/png', buffer: PNG });
+  await page.getByTestId('photo-input').setInputFiles({ name: 'board.png', mimeType: 'image/png', buffer: PNG });
   await expect(page.getByTestId('read-info')).toContainText('1 foto');
   await expect(page.getByTestId('opponent-turn')).toBeVisible({ timeout: 30_000 });
 
@@ -153,7 +153,7 @@ test('analizza: una foto scattata dal lato del Nero viene raddrizzata dal codice
   const rotated = [...RANKS].reverse().map((row) => [...row].reverse().join(''));
   await mockClaude(page, rotated, { white_side: 'top' });
   await openAnalyze(page);
-  await page.locator('input[type=file]').setInputFiles({ name: 'board.png', mimeType: 'image/png', buffer: PNG });
+  await page.getByTestId('photo-input').setInputFiles({ name: 'board.png', mimeType: 'image/png', buffer: PNG });
   // Foto dal lato del Nero → sei il Nero, e tocca proprio a te.
   await expect(page.getByTestId('analyze-best')).not.toBeEmpty({ timeout: 30_000 });
   await expect(page.getByTestId('my-color').getByRole('button', { name: 'Nero' })).toHaveAttribute('aria-pressed', 'true');
@@ -167,7 +167,7 @@ test('analizza: l\'orientamento sbagliato si corregge senza rileggere la foto', 
   // Claude sbaglia a dichiarare il lato del Bianco («bottom» invece di «top»).
   const counter = await mockClaude(page, rotated, { white_side: 'bottom' });
   await openAnalyze(page);
-  await page.locator('input[type=file]').setInputFiles({ name: 'board.png', mimeType: 'image/png', buffer: PNG });
+  await page.getByTestId('photo-input').setInputFiles({ name: 'board.png', mimeType: 'image/png', buffer: PNG });
   await expect(page.getByTestId('analyze-turn')).toBeVisible({ timeout: 30_000 });
   // Con l'orientamento sbagliato la posizione risulta ruotata.
   await expect(page.getByTestId('chessboard')).not.toHaveAttribute('data-fen', new RegExp(`^${PLACEMENT.replace(/\//g, '\\/')} `));
@@ -182,7 +182,7 @@ test('analizza: allenamento — prima provi una mossa, poi vedi il giudizio e le
   // Foto dal lato del Nero: sei il Nero e tocca a te.
   await mockClaude(page, [...RANKS].reverse().map((row) => [...row].reverse().join('')), { white_side: 'top' });
   await openAnalyze(page);
-  await page.locator('input[type=file]').setInputFiles({ name: 'board.png', mimeType: 'image/png', buffer: PNG });
+  await page.getByTestId('photo-input').setInputFiles({ name: 'board.png', mimeType: 'image/png', buffer: PNG });
   await expect(page.getByTestId('candidate-1')).toBeVisible({ timeout: 30_000 });
 
   await page.getByTestId('practice-toggle').check();
@@ -202,7 +202,7 @@ test('analizza: se c\'è un matto forzato mostra la sequenza fino al matto', asy
   const mate = 'r1bqkb1r/pppp1ppp/2n2n2/4p2Q/2B1P3/8/PPPP1PPP/RNB1K1NR'.split('/').map((row) => row.replace(/\d/g, (d) => '.'.repeat(Number(d))));
   await mockClaude(page, mate, { side_to_move: 'w' });
   await openAnalyze(page);
-  await page.locator('input[type=file]').setInputFiles({ name: 'board.png', mimeType: 'image/png', buffer: PNG });
+  await page.getByTestId('photo-input').setInputFiles({ name: 'board.png', mimeType: 'image/png', buffer: PNG });
   await expect(page.getByTestId('winning-line')).toHaveAttribute('data-kind', 'mate', { timeout: 30_000 });
   await expect(page.getByTestId('winning-line')).toContainText('Matto in 1!');
   await expect(page.getByTestId('winning-line')).toContainText('Dxf7#');
@@ -245,13 +245,13 @@ test('analizza: con Opus la lettura rapida (che si può spegnere) e il ripiego l
   await page.goBack();
   await page.getByText('Opzioni di lettura').click();
   await expect(page.getByTestId('model-link')).toContainText('Opus 5.5');
-  await page.locator('input[type=file]').setInputFiles({ name: 'board.png', mimeType: 'image/png', buffer: PNG });
+  await page.getByTestId('photo-input').setInputFiles({ name: 'board.png', mimeType: 'image/png', buffer: PNG });
   await expect(page.getByTestId('analyze-turn')).toBeVisible({ timeout: 30_000 });
   expect(bodies[0]).toMatchObject({ model: 'claude-opus-5-5', speed: 'fast', fallbacks: 'default' });
   await page.getByTestId('nav-settings').click();
   await page.getByTestId('fast-toggle').uncheck();
   await page.goBack();
-  await page.locator('input[type=file]').setInputFiles({ name: 'board2.png', mimeType: 'image/png', buffer: PNG });
+  await page.getByTestId('photo-input').setInputFiles({ name: 'board2.png', mimeType: 'image/png', buffer: PNG });
   await expect.poll(() => bodies.length).toBeGreaterThanOrEqual(2);
   expect(bodies[bodies.length - 1]).toMatchObject({ model: 'claude-opus-5-5' });
   expect(bodies[bodies.length - 1]).not.toHaveProperty('speed');
@@ -339,7 +339,7 @@ test('numerazione invertita: case e coordinate come sulla scacchiera girata, e C
   await openAnalyze(page);
   await page.getByText('Opzioni di lettura').click();
   await page.getByTestId('flip-squares').check();
-  await page.locator('input[type=file]').setInputFiles({ name: 'board.png', mimeType: 'image/png', buffer: PNG });
+  await page.getByTestId('photo-input').setInputFiles({ name: 'board.png', mimeType: 'image/png', buffer: PNG });
   await page.getByTestId('my-color').getByRole('button', { name: 'Nero' }).click();
   await expect(page.getByTestId('analyze-explanation')).toBeVisible({ timeout: 30_000 });
 
@@ -355,4 +355,50 @@ test('numerazione invertita: case e coordinate come sulla scacchiera girata, e C
   await page.getByTestId('flip-squares').uncheck();
   await expect(page.getByTestId('analyze-explanation')).toContainText('matto in f7');
   await expect(page.getByTestId('board-ranks').first()).toHaveText('12345678');
+});
+
+test('analizza: screenshot di una scacchiera digitale → pezzi in posizione → si prosegue con il tutor', async ({ page }) => {
+  const bodies: Record<string, unknown>[] = [];
+  await page.route('https://api.anthropic.com/**', async (route) => {
+    const body = route.request().postDataJSON() as Record<string, unknown>;
+    bodies.push(body);
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      headers: { 'access-control-allow-origin': '*' },
+      body: JSON.stringify({
+        id: 'msg_test',
+        type: 'message',
+        role: 'assistant',
+        model: 'claude-haiku-5-5',
+        content: [{ type: 'text', text: JSON.stringify(body.messages).includes('"image"') ? reading(RANKS) : EXPLANATION }],
+        stop_reason: 'end_turn',
+        stop_sequence: null,
+        usage: { input_tokens: 1, output_tokens: 1 },
+      }),
+    });
+  });
+  await page.goto('./');
+  await page.evaluate(() => localStorage.setItem('cm.anthropic.apiKey', `sk-ant-api03-${'x'.repeat(40)}`));
+  await page.goto('./#/analizza');
+
+  await page.getByTestId('screenshot-input').setInputFiles({ name: 'lichess.png', mimeType: 'image/png', buffer: PNG });
+  // Una sola lettura, con le istruzioni per le scacchiere digitali (niente YOLO, niente seconda foto).
+  await expect(page.getByTestId('analyze-turn')).toContainText('Tocca all’avversario (Nero)');
+  expect(bodies).toHaveLength(1);
+  expect(JSON.stringify(bodies[0]!.system)).toContain('DIGITAL chess board');
+  await expect(page.getByTestId('chessboard')).toHaveAttribute('data-fen', new RegExp(`^${PLACEMENT} b`));
+
+  // Si prosegue da qui contro Benbot, con il tutor.
+  await page.getByTestId('play-from-here').click({ timeout: 30_000 });
+  await expect(page.getByTestId('play-from-position')).toBeVisible();
+  await expect(page.getByTestId('play-from-position')).toContainText('tocca al Nero');
+  await page.getByTestId('play-start').click();
+  await expect(page.getByTestId('robot-bubble')).toContainText('come ti chiami');
+  await page.getByTestId('play-name-skip').click();
+  await expect(page.getByTestId('robot-bubble')).toContainText('Ripartiamo dalla posizione');
+  // Muove prima il Nero (Benbot), poi tocca a te col Bianco.
+  await expect(page.getByTestId('play-status')).toHaveText('Tocca a te.', { timeout: 60_000 });
+  await expect(page.getByTestId('chessboard')).toHaveAttribute('data-fen', / w /);
+  await expect(page.getByTestId('play-moves')).toContainText('…');
 });

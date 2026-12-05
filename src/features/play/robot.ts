@@ -48,6 +48,12 @@ export function greetByName(name: string, userColor: Side, tutor: boolean, met: 
   return { text: [line, tutor ? r.tutorOnNote : ''].filter(Boolean).join(' '), mood: 'happy' };
 }
 
+/** Saluto per una partita che parte da una posizione analizzata (foto o screenshot). */
+export function positionGreeting(name: string | null, userColor: Side, userMoves: boolean, tutor: boolean): RobotLine {
+  const line = r.fromPosition(name, userColor === 'w', userMoves);
+  return { text: [line, tutor ? r.tutorOnNote : ''].filter(Boolean).join(' '), mood: 'happy' };
+}
+
 /** Non ha capito il nome: lo richiede (o propone di scriverlo). */
 export function nameRetryLine(): RobotLine {
   return { text: r.nameRetry, mood: 'worried' };

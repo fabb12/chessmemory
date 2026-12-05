@@ -350,7 +350,14 @@ export interface ReadOptions {
   flippedCoordinates?: boolean;
   /** Visione locale da fare dopo, con gli angoli trovati da Claude (prima lettura o foto dalla galleria). */
   analyze?: (corners: Corners) => Promise<VisionResult>;
+  /**
+   * Che cosa mostra l'immagine: la foto di una scacchiera vera (predefinito) o lo
+   * screenshot di una scacchiera digitale (sito, app, diagramma di un libro).
+   */
+  kind?: ImageKind;
 }
+
+export type ImageKind = 'photo' | 'screenshot';
 
 const CORNER = {
   type: 'object',
@@ -406,6 +413,17 @@ const READING_PROMPT = `This is a photo of a physical chess board with a game in
 6. Identify each piece by its silhouette: king = tallest, cross on top; queen = tall, crown with points or a small ball; bishop = mitre with a diagonal slit, medium height; knight = horse head; rook = short tower with battlements; pawn = smallest, plain round ball. Bishops/pawns and kings/queens are the usual mistakes: compare heights with the neighbours.
 7. Colour: judge the colour of the piece material, not of the square it stands on.
 If a square is hidden or unclear, make your best guess and mention it in "notes" (Italian, at most 8 words; leave it empty otherwise). side_to_move: only if something in the photo shows it (e.g. a chess clock), otherwise "unknown".`;
+
+const SCREENSHOT_PROMPT = `This is a screenshot (or scan) of a DIGITAL chess board: a chess website or app, a computer diagram, or a printed diagram from a book or magazine. Transcribe the position.
+
+1. Locate the board: board_corners = the 4 corners of the 8x8 playing area in the image (0-1000 coordinates). The screenshot may contain other things (menus, move list, clocks, captured pieces, player names, an evaluation bar, other small boards): look only at the 64 squares of the main board.
+2. The board is seen straight from above: squares are a regular grid of alternating light and dark squares, pieces are flat icons drawn inside their square.
+3. Count the pieces first: white_count and black_count (never more than 16 each).
+4. Fill "grid" exactly as the image shows it: 8 rows from the TOP of the image to the BOTTOM, each row from LEFT to RIGHT, 8 characters per row. Do NOT rotate or flip anything and do NOT try to put White at the bottom: just report what stands on each square as you see it. The number of letters in the grid must match your counts.
+5. Pieces: white pieces are the light/hollow icons, black pieces the dark/filled ones (judge the piece, not the square colour). King = cross on top; queen = crown with points; bishop = mitre with a slit; knight = horse head; rook = tower with battlements; pawn = small plain piece.
+6. white_side: diagrams usually show White at the bottom, but boards are often flipped. Use the coordinates drawn along the edges if present (files a-h, ranks 1-8: White stands next to ranks 1-2, so if the rank numbers increase going DOWN the image, or the files read h..a from left to right, White is at the top). Otherwise use where the kings and pawn structure are.
+7. side_to_move: look for clues: text such as "White to move", "Black to play", "Il Bianco muove", a highlighted active clock, the move list, or the highlighted last move (two tinted squares: the piece standing on one of them is the side that just moved, so the OTHER side is to move). Use "unknown" only if there is no clue at all.
+If a square is unclear, make your best guess and mention it in "notes" (Italian, at most 8 words; leave it empty otherwise).`;
 
 const FEN_PLACEMENT = /^([pnbrqkPNBRQK1-8]+\/){7}[pnbrqkPNBRQK1-8]+$/;
 
@@ -492,11 +510,12 @@ export async function readBoardFromImage(base64Jpeg: string, options: ReadOption
     sdk = created.sdk;
     const reference = options.reference ?? null;
     const forcedView = options.view ?? null;
+    const screenshot = options.kind === 'screenshot';
     const hintView = forcedView ?? options.lastView ?? null;
     const referencePlacement = reference?.fen.split(' ')[0];
     const hint =
       referencePlacement && hintView && FEN_PLACEMENT.test(referencePlacement)
-        ? `\n\nFor reference, if the board has not been moved, the previous position would look like this in the photo (rows top to bottom):\n${ranksToGrid(placementToRanks(referencePlacement), hintView).join('\n')}\nUsually only one move has been played since (two squares change; four for castling). Use it to resolve doubtful pieces, but the photo is what counts: report what you see.`
+        ? `\n\nFor reference, if the board has not been moved, the previous position would look like this in the ${screenshot ? 'image' : 'photo'} (rows top to bottom):\n${ranksToGrid(placementToRanks(referencePlacement), hintView).join('\n')}\nUsually only one move has been played since (two squares change; four for castling). Use it to resolve doubtful pieces, but the photo is what counts: report what you see.`
         : '';
     let vision = options.vision ?? null;
     const local = vision?.evidence ?? null;
@@ -516,7 +535,7 @@ export async function readBoardFromImage(base64Jpeg: string, options: ReadOption
         output_config: { effort, format: { type: 'json_schema', schema: READING_SCHEMA } },
         // Le istruzioni fisse vanno nel prompt di sistema, in cache: dalla seconda lettura
         // (entro 5 minuti) costano circa un ventesimo. Dopo, solo la foto e il poco che cambia.
-        system: [{ type: 'text', text: READING_PROMPT, cache_control: { type: 'ephemeral' } }],
+        system: [{ type: 'text', text: screenshot ? SCREENSHOT_PROMPT : READING_PROMPT, cache_control: { type: 'ephemeral' } }],
         messages: [
           {
             role: 'user',

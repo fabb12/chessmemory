@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { Chess } from 'chess.js';
+import { useLocation } from 'react-router-dom';
 import { ChessBoard, type BoardArrow } from '../components/chess/ChessBoard';
 import { RobotAvatar } from '../components/play/RobotAvatar';
 import { Button } from '../components/ui/Button';
@@ -17,6 +18,7 @@ import {
   engineErrorLine,
   greetByName,
   greeting,
+  positionGreeting,
   nameRetryLine,
   hintLine,
   idleLine,
@@ -82,6 +84,21 @@ interface Ply {
 interface GameSetup {
   userColor: Side;
   level: PlayLevelId;
+  /** Posizione di partenza: quella iniziale o una posizione analizzata. */
+  startFen: string;
+}
+
+/** Posizione passata da «Analizza» (foto o screenshot), se valida e con la partita ancora aperta. */
+function startFromState(state: unknown): { fen: string; color: Side } | null {
+  const value = state as { fen?: unknown; color?: unknown } | null;
+  if (!value || typeof value.fen !== 'string') return null;
+  try {
+    const chess = new Chess(value.fen);
+    if (chess.isGameOver()) return null;
+    return { fen: chess.fen(), color: value.color === 'b' ? 'b' : 'w' };
+  } catch {
+    return null;
+  }
 }
 
 type Outcome = 'win' | 'loss' | 'draw' | 'resigned';
@@ -124,7 +141,15 @@ const GRADE_TONE: Record<string, string> = {
 
 export function PlayPage({ profile }: { profile: Profile }) {
   const fallbackLevel = suggestedLevel(profile.adaptive.level, profile.declaredLevel);
-  const [prefs, setPrefs] = useState<Prefs>(() => loadPrefs(fallbackLevel));
+  const location = useLocation();
+  /** Posizione di partenza arrivata da «Analizza»: resta finché l'utente non la toglie. */
+  const [custom, setCustom] = useState(() => startFromState(location.state));
+  const [prefs, setPrefs] = useState<Prefs>(() => {
+    const loaded = loadPrefs(fallbackLevel);
+    const from = startFromState(location.state);
+    // Il colore scelto in «Analizza» vale per questa partita (senza cambiare le preferenze salvate).
+    return from ? { ...loaded, color: from.color } : loaded;
+  });
   const [setup, setSetup] = useState<GameSetup | null>(null);
   const [plies, setPlies] = useState<Ply[]>([]);
   const [resigned, setResigned] = useState(false);
@@ -163,7 +188,7 @@ export function PlayPage({ profile }: { profile: Profile }) {
   const apiKeyRef = useRef(apiKey);
   apiKeyRef.current = apiKey;
   /** Le mosse giocate finora (nomi veri delle case), per dare a Claude il contesto. */
-  const historyOf = (list: readonly Ply[]) => formatLine(playLine(START_FEN, list.map((p) => p.uci)).slice(-16), false);
+  const historyOf = (list: readonly Ply[]) => formatLine(playLine(setupRef.current?.startFen ?? START_FEN, list.map((p) => p.uci)).slice(-16), false);
 
   /** Benbot dice una battuta: compare nel fumetto e, con la lettura automatica, la pronuncia. */
   const say = useCallback((line: RobotLine | null, options: SayOptions = {}) => {
@@ -204,6 +229,10 @@ export function PlayPage({ profile }: { profile: Profile }) {
       const current = setupRef.current;
       if (!current) return;
       if (heard) setName(saveUserName(heard));
+      if (current.startFen !== START_FEN) {
+        say(positionGreeting(heard, current.userColor, sideToMove(current.startFen) === current.userColor, prefs.tutor), { fresh: true });
+        return;
+      }
       say(heard ? greetByName(heard, current.userColor, prefs.tutor, true, getTone()) : greeting(current.userColor, prefs.tutor, getTone()), { fresh: true });
     },
     [stopMic, say, prefs.tutor],
@@ -268,7 +297,8 @@ export function PlayPage({ profile }: { profile: Profile }) {
     return job;
   }, []);
 
-  const fen = plies.at(-1)?.fen ?? START_FEN;
+  const startFen = setup?.startFen ?? START_FEN;
+  const fen = plies.at(-1)?.fen ?? startFen;
   const turn = sideToMove(fen);
   const outcome: Outcome | null = setup ? (resigned ? 'resigned' : outcomeOf(fen, setup.userColor)) : null;
   const userTurn = Boolean(setup && !outcome && turn === setup.userColor);
@@ -343,7 +373,8 @@ export function PlayPage({ profile }: { profile: Profile }) {
     token.current++;
     aiPendingFor.current = null;
     const userColor: Side = prefs.color === 'random' ? (Math.random() < 0.5 ? 'w' : 'b') : prefs.color;
-    setSetup({ userColor, level: prefs.level });
+    const from = custom?.fen ?? START_FEN;
+    setSetup({ userColor, level: prefs.level, startFen: from });
     setPlies([]);
     setResigned(false);
     setThinking(false);
@@ -358,7 +389,12 @@ export function PlayPage({ profile }: { profile: Profile }) {
     setMicError(false);
     if (name) {
       setAskingName(false);
-      say(greetByName(name, userColor, prefs.tutor, false, getTone()), { fresh: true });
+      say(
+        from !== START_FEN
+          ? positionGreeting(name, userColor, sideToMove(from) === userColor, prefs.tutor)
+          : greetByName(name, userColor, prefs.tutor, false, getTone()),
+        { fresh: true },
+      );
       return;
     }
     // Non sa ancora come ti chiami: lo chiede e poi accende il microfono.
@@ -489,6 +525,10 @@ export function PlayPage({ profile }: { profile: Profile }) {
     { mistakes: 0, blunders: 0 },
   );
 
+  /** Numerazione delle mosse: da una posizione analizzata può iniziare col Nero e non dalla mossa 1. */
+  const moveOffset = sideToMove(startFen) === 'b' ? 1 : 0;
+  const firstMove = Math.max(1, Number(startFen.split(' ')[5]) || 1);
+
   const speaking = speakingId !== null;
   const mood: RobotMood = thinking && !speaking ? 'thinking' : (said.findLast((line) => line.mood !== 'idle')?.mood ?? 'idle');
   const lastSaid = said.at(-1);
@@ -511,6 +551,20 @@ export function PlayPage({ profile }: { profile: Profile }) {
         </header>
 
         <Card className="space-y-6" data-testid="play-setup">
+          {custom && (
+            <div className="space-y-3 rounded-2xl border border-accent/40 bg-accent-soft p-3" data-testid="play-from-position">
+              <div>
+                <p className="font-display text-xl font-semibold">{t.play.fromPosition.title}</p>
+                <p className="text-sm text-muted">{t.play.fromPosition.text(t.sides[sideToMove(custom.fen)])}</p>
+              </div>
+              <div className="mx-auto max-w-64">
+                <ChessBoard fen={custom.fen} orientation={prefs.color === 'b' ? 'black' : 'white'} interactive={false} />
+              </div>
+              <button type="button" className="text-sm font-semibold text-accent underline" onClick={() => setCustom(null)} data-testid="play-clear-position">
+                {t.play.fromPosition.clear}
+              </button>
+            </div>
+          )}
           <fieldset>
             <legend className="font-display text-xl font-semibold">{t.play.levelLabel}</legend>
             <p className="mt-1 text-sm text-muted">{t.play.levelHint}</p>
@@ -576,7 +630,7 @@ export function PlayPage({ profile }: { profile: Profile }) {
           )}
 
           <Button size="lg" block onClick={startGame} data-testid="play-start" icon={<Icon name="play" />}>
-            {t.play.start}
+            {custom ? t.play.fromPosition.start : t.play.start}
           </Button>
         </Card>
       </div>
@@ -785,14 +839,15 @@ export function PlayPage({ profile }: { profile: Profile }) {
         <Card>
           <SectionTitle className="text-base">{t.play.movesTitle}</SectionTitle>
           <ol className="mt-2 grid grid-cols-[2.5rem_1fr_1fr] gap-x-2 gap-y-1 text-sm tabular-nums" data-testid="play-moves">
-            {Array.from({ length: Math.ceil(plies.length / 2) }, (_, i) => (
+            {Array.from({ length: Math.ceil((plies.length + moveOffset) / 2) }, (_, i) => (
               <li key={i} className="contents">
-                <span className="text-muted">{i + 1}.</span>
-                {[plies[i * 2], plies[i * 2 + 1]].map((ply, j) => {
-                  const grade = grades[i * 2 + j + 1];
+                <span className="text-muted">{firstMove + i}.</span>
+                {[i * 2 - moveOffset, i * 2 + 1 - moveOffset].map((index, j) => {
+                  const ply = index >= 0 ? plies[index] : undefined;
+                  const grade = grades[index + 1];
                   return (
                     <span key={j} className={grade === 'blunder' || grade === 'mistake' ? 'font-semibold text-bad' : grade === 'inaccuracy' ? 'text-warn' : ''}>
-                      {ply ? sanToLocal(ply.san) : ''}
+                      {ply ? sanToLocal(ply.san) : index < 0 ? '…' : ''}
                       {grade === 'blunder' ? '??' : grade === 'mistake' ? '?' : grade === 'inaccuracy' ? '?!' : ''}
                     </span>
                   );
